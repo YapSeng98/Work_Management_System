@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../lib/supabase";
 import { shadowEmail } from "../lib/planner";
-import { Card } from "./Card";
-import { SparklesIcon } from "./icons";
+import { BriefMark } from "./icons";
 
 /**
  * Sign in with the Planner account (same Supabase project): username + password,
@@ -26,34 +25,32 @@ export function LoginView() {
 
   return (
     <Shell>
-      <Card style={{ padding: 26 }}>
-        <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.01em" }}>Welcome back</div>
-          <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: -8 }}>Use your Planner username and password.</div>
-          <input
-            autoComplete="username"
-            autoCapitalize="none"
-            placeholder="Planner username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            className="input"
-          />
-          <input
-            type="password"
-            autoComplete="current-password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="input"
-          />
-          {error && <div style={{ fontSize: 13, color: "var(--do-text)" }}>{error}</div>}
-          <button type="submit" disabled={busy} className="btn btn-primary" style={{ padding: "11px 16px", fontSize: 14 }}>
+      <section className="panel panel--raised auth-card" aria-labelledby="h-auth">
+        <span className="brackets" aria-hidden="true" />
+        <form onSubmit={submit} className="form">
+          <h2 className="h2" id="h-auth">
+            Welcome back
+          </h2>
+          <p className="meta">Use your Planner username and password.</p>
+          <label className="fld">
+            <span className="lbl">Planner username</span>
+            <input autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required className="input" />
+          </label>
+          <label className="fld">
+            <span className="lbl">Password</span>
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required className="input" />
+          </label>
+          {error && (
+            <p className="err" role="alert">
+              <span aria-hidden="true">▲ </span>
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={busy} className="btn btn--primary auth-go">
             {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
-      </Card>
+      </section>
     </Shell>
   );
 }
@@ -61,31 +58,25 @@ export function LoginView() {
 export function SetupNotice() {
   return (
     <Shell>
-      <Card>
-        <div style={{ fontSize: 16, fontWeight: 700 }}>Supabase isn't connected yet</div>
-        <div style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.5 }}>
-          Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in <code>.env</code>, run{" "}
-          <code>supabase/schema.sql</code> in the Supabase SQL Editor, then rebuild.
-        </div>
-      </Card>
+      <section className="panel pnl auth-card">
+        <h2 className="h2">Supabase isn't connected yet</h2>
+        <p className="meta">
+          Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in <code>.env</code>, run <code>supabase/schema.sql</code> in the
+          Supabase SQL Editor, then rebuild.
+        </p>
+      </section>
     </Shell>
   );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, boxSizing: "border-box" }}>
-      <div style={{ width: "100%", maxWidth: 380, display: "flex", flexDirection: "column", gap: 20 }}>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
-          <span className="icon-tile icon-tile--ai" style={{ width: 48, height: 48, borderRadius: 14 }}>
-            <SparklesIcon size={24} />
-          </span>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>
-              Daily <span className="gradient-text">Brief</span>
-            </h1>
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Your AI work triage, synced with your Planner</div>
-          </div>
+    <main className="auth">
+      <div className="auth-in">
+        <div className="auth-brand">
+          <BriefMark size={48} className="mk" />
+          <h1 className="h1">Daily Brief</h1>
+          <p className="meta">Your AI work triage, synced with your Planner</p>
         </div>
         {children}
       </div>

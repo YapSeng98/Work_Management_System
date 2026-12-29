@@ -1,12 +1,35 @@
-import type { ReactNode } from "react";
+import { useState } from "react";
 import type { BriefItem, ParsedBrief } from "../lib/brief";
 import type { TakeEdit } from "../lib/planner";
 import type { CarriedItem } from "../lib/carryOver";
-import { Card, SectionHeader } from "./Card";
-import { BriefItemRow, type ItemStatus } from "./BriefItemRow";
-import { MeetingsCard } from "./MeetingsCard";
-import { StatTiles } from "./StatTiles";
-import { CheckIcon, ClockIcon, FlagIcon, ReplyIcon, SparklesIcon, TargetIcon, UsersIcon } from "./icons";
+import { agoLabel, clockTime, dayLabel, fromIsoDate } from "../lib/format";
+import { BriefItemRow, type ItemActions, type ItemContext, type ItemStatus } from "./BriefItemRow";
+import { ItemSheet } from "./ItemSheet";
+
+const FORMAT_LABEL = { json: "structured data", ownership: "ownership report", priority: "priority report", executive: "executive report", daily: "daily brief" };
+
+/** Seg ring for a few parts, a tick ring for many, a plain ring for none (the shared .ring parts). */
+function TakenRing({ done, of }: { done: number; of: number }) {
+  const p = of ? (done / of) * 100 : 0;
+  const cls = of === 0 ? "ring ring--solid ring--glow fill" : of <= 12 ? "ring ring--seg ring--glow fill" : "ring ring--glow fill";
+  const style = { "--p": p, "--size": "54px", ...(of > 0 && of <= 12 ? { "--n": of } : {}) } as React.CSSProperties;
+  return (
+    <div className={cls} style={style} role="img" aria-label={`${done} of ${of} taken`}>
+      <div>
+        <b>
+          {done}/{of}
+        </b>
+      </div>
+    </div>
+  );
+}
+
+interface Open {
+  item: BriefItem;
+  group: string;
+  actions: ItemActions;
+  carriedFrom?: string;
+}
 
 export function BriefView({
   brief,
@@ -17,6 +40,9 @@ export function BriefView({
   onDismiss,
   onComplete,
   carried = [],
+  pastedAt,
+  now,
+  onClear,
 }: {
   brief: ParsedBrief;
   carried?: CarriedItem[];
@@ -26,8 +52,13 @@ export function BriefView({
   onTake: (item: BriefItem, edit?: TakeEdit) => void;
   onDismiss: (item: BriefItem) => void;
   onComplete: (item: BriefItem) => void;
+  pastedAt: Date | null; // when this brief was saved (pasted)
+  now: Date;
+  onClear: () => void;
 }) {
-  const shared = { statusOf, sinceOf, onTake, onDismiss, briefTitle: brief.title };
+  const [open, setOpen] = useState<Open | null>(null);
+  const [shown, setShown] = useState<Set<string>>(new Set());
+
   const visible = brief.items.filter((i) => !hidden(i.id));
   const mine = visible.filter((i) => i.owner === "me" && !i.possible);
   const toVerify = visible.filter((i) => i.owner === "me" && i.possible);
@@ -36,174 +67,220 @@ export function BriefView({
   const fyi = visible.filter((i) => i.owner === "fyi" && !i.completed);
   const completed = visible.filter((i) => i.completed);
   const doToday = mine.filter((i) => i.quadrant === "do" && statusOf(i) !== "taken").length;
+  const takenMine = mine.filter((i) => statusOf(i) !== "new").length;
+
+  const takeDismiss = (item: BriefItem): ItemActions => ({ onTake: (edit) => onTake(item, edit), onDismiss: () => onDismiss(item) });
+  const ctxOf = (item: BriefItem, carriedFrom?: string): ItemContext => ({ status: statusOf(item), since: sinceOf(item), carriedFrom });
+  const shortDay = (iso: string) => fromIsoDate(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+  const row = (item: BriefItem, group: string, actions: ItemActions, rank?: number, carriedFrom?: string) => (
+    <BriefItemRow
+      key={item.id}
+      item={item}
+      ctx={ctxOf(item, carriedFrom)}
+      actions={actions}
+      rank={rank}
+      selected={open?.item.id === item.id}
+      onOpen={() => setOpen({ item, group: group + (item.topRank ? ` · Top ${item.topRank}` : ""), actions, carriedFrom })}
+    />
+  );
+
+  // "Also in this brief": the lists that used to follow Pending you, one tap away (as approved).
+  const also = [
+    { key: "verify", label: "verify first", hint: "You're involved but ownership isn't explicit. Check before taking.", n: toVerify.length,
+      rows: () => toVerify.map((i) => row(i, "Possible — verify first", takeDismiss(i))) },
+    { key: "team", label: "your team", hint: "Not your task — monitor, or Take to follow up.", n: team.length,
+      rows: () => team.map((i) => row(i, "Owned by your team", takeDismiss(i))) },
+    { key: "fyi", label: "FYI", hint: "No action needed.", n: fyi.length, rows: () => fyi.map((i) => row(i, "FYI — worth noting", {})) },
+    { key: "carried", label: "carried over", hint: "Yours in an earlier brief, not taken or dismissed, and not mentioned today.", n: carried.length,
+      rows: () => carried.map(({ item, fromDate }) => row(item, "Carried over", takeDismiss(item), undefined, shortDay(fromDate))) },
+    { key: "completed", label: "completed", hint: "No longer your action. Still open in your Planner? Mark it done here.", n: completed.length,
+      rows: () => completed.map((i) => row(i, "Completed — no longer your action", { onComplete: () => onComplete(i) })) },
+  ].filter((g) => g.n > 0);
+
+  const toggle = (key: string) =>
+    setShown((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const hasAi = !!brief.executiveSummary || brief.counts.length > 0 || (brief.changes?.length ?? 0) > 0;
+  const pasted = pastedAt ? `pasted ${clockTime(pastedAt)}` : "";
 
   return (
     <>
-      <StatTiles
-        tiles={[
-          { value: String(doToday), label: "to do today", accent: true },
-          { value: String(mine.length), label: "pending you" },
-          ...(carried.length ? [{ value: String(carried.length), label: "carried over" }] : []),
-          ...(toVerify.length ? [{ value: String(toVerify.length), label: "to verify" }] : []),
-          ...(team.length ? [{ value: String(team.length), label: "owned by your team" }] : []),
-          { value: String(chase.length), label: "waiting on others" },
-          ...(brief.meetings.length ? [{ value: String(brief.meetings.length), label: "meetings" }] : []),
-        ]}
-      />
+      <div className="cols">
+        <div className="col">
+          <section className="panel panel--raised bhud" aria-label="This brief at a glance">
+            <span className="brackets" aria-hidden="true" />
+            <div className="bhud-top">
+              <TakenRing done={takenMine} of={mine.length} />
+              <div className="bhud-meta">
+                <div className="lbl">Taken</div>
+                <div className="meta">
+                  {brief.items.length} item{brief.items.length === 1 ? "" : "s"}
+                  {pastedAt ? ` · ${agoLabel(pastedAt, now)}` : ""}
+                </div>
+              </div>
+            </div>
+            <div className="tiles" role="group" aria-label="Jump to">
+              <a href="#pending" className="hot">
+                <b>{mine.length}</b>Pending you
+              </a>
+              <a href="#pending">
+                <b>{doToday}</b>To do today
+              </a>
+              <a href="#meetings">
+                <b>{brief.meetings.length}</b>Meetings
+              </a>
+              <a href="#waiting">
+                <b>{chase.length}</b>Waiting
+              </a>
+            </div>
+            {hasAi && (
+              <div className="hud-ai ai scan">
+                <div className="ai-top">
+                  <span className="ai-mark" aria-hidden="true">
+                    ✦
+                  </span>
+                  <span className="lbl lbl--accent">AI summary</span>
+                </div>
+                <div className="ai-body">
+                  {brief.executiveSummary && <p>{brief.executiveSummary}</p>}
+                  {brief.changes && brief.changes.length > 0 && (
+                    <div className="changes">
+                      <span className="lbl lbl--accent">What changed today</span>
+                      <ul>
+                        {brief.changes.map((c, i) => (
+                          <li key={i}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {brief.counts.length > 0 && (
+                    <div className="counts">
+                      {brief.counts.map((c) => (
+                        <span key={c.label} className="badge">
+                          {c.label} <b>{c.value}</b>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <span className="src">From your brief{pasted ? `, ${pasted}` : ""}</span>
+                </div>
+              </div>
+            )}
+          </section>
 
-      {(brief.executiveSummary || brief.counts.length > 0 || (brief.changes?.length ?? 0) > 0) && (
-        <Card ai>
-          <SectionHeader ai icon={<SparklesIcon size={15} />} label="AI summary" />
-          {brief.executiveSummary && <div style={{ fontSize: 15, lineHeight: 1.6, color: "var(--text)" }}>{brief.executiveSummary}</div>}
-          {brief.changes && brief.changes.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--accent)" }}>What changed today</div>
-              <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3, fontSize: 13.5, color: "var(--text)" }}>
-                {brief.changes.map((c, i) => (
-                  <li key={i}>{c}</li>
+          <section id="pending" aria-labelledby="h-pending">
+            <div className="sec">
+              <h2 className="h2" id="h-pending">
+                Pending you <span className="lbl">{mine.length} · top first</span>
+              </h2>
+            </div>
+            <div className="list">{mine.map((item, i) => row(item, "Pending you", takeDismiss(item), i + 1))}</div>
+            {mine.length === 0 && <p className="empty">Nothing pending you.</p>}
+          </section>
+        </div>
+
+        <div className="col side">
+          <section className="panel pnl" id="meetings" aria-labelledby="h-meetings">
+            <div className="pnl-h">
+              <h2 className="h2" id="h-meetings">
+                Meetings <span className="lbl">{brief.meetings.length} in this brief</span>
+              </h2>
+            </div>
+            {brief.meetings.length > 0 ? (
+              <div className="list">
+                {brief.meetings.map((m) => (
+                  <div key={m.id} className="mrow">
+                    <div className="mt">{m.when || "—"}</div>
+                    <div className="r-title">{m.title}</div>
+                  </div>
                 ))}
-              </ul>
-            </div>
-          )}
-          {brief.counts.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {brief.counts.map((c) => (
-                <span key={c.label} className="chip" style={{ background: "var(--card-solid)", color: "var(--text-muted)", border: "1px solid var(--border)", fontWeight: 500 }}>
-                  {c.label}
-                  <strong style={{ color: "var(--text)" }}>{c.value}</strong>
-                </span>
-              ))}
-            </div>
-          )}
-        </Card>
-      )}
+              </div>
+            ) : (
+              <p className="empty">No meetings in this brief.</p>
+            )}
+          </section>
 
-      <ItemList
-        icon={<TargetIcon size={15} />}
-        label="Pending you"
-        hint="Most important first — Take sends it to your Planner"
-        items={mine}
-        empty="Nothing pending you. 🎉"
-        {...shared}
-      />
-      {toVerify.length > 0 && (
-        <ItemList
-          icon={<FlagIcon size={15} />}
-          label="Possible — verify first"
-          hint="You're involved but ownership isn't explicit. Check before taking."
-          items={toVerify}
-          empty=""
-          {...shared}
-        />
-      )}
-      {carried.length > 0 && (
-        <Card>
-          <SectionHeader
-            icon={<ClockIcon size={15} />}
-            label="Carried over"
-            hint="Yours in an earlier brief, not taken or dismissed, and not mentioned today"
-            count={carried.length}
-          />
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, margin: "0 -10px" }}>
-            {carried.map(({ item, fromDate }) => (
-              <BriefItemRow
-                key={item.id}
-                item={item}
-                status={statusOf(item)}
-                since={sinceOf(item)}
-                briefTitle={brief.title}
-                carriedFrom={new Date(fromDate + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" })}
-                onTake={(edit) => onTake(item, edit)}
-                onDismiss={() => onDismiss(item)}
-              />
-            ))}
-          </div>
-        </Card>
-      )}
-      {team.length > 0 && (
-        <ItemList
-          icon={<UsersIcon size={15} />}
-          label="Owned by your team"
-          hint="Not your task — monitor, or Take to follow up"
-          items={team}
-          empty=""
-          {...shared}
-        />
-      )}
-      <ItemList
-        icon={<ReplyIcon size={15} />}
-        label="Waiting on others"
-        hint="Customer or third party has the next move — chase if needed"
-        items={chase}
-        empty="Nobody to chase."
-        {...shared}
-      />
-      {brief.meetings.length > 0 && (
-        <MeetingsCard meetings={brief.meetings.map((m) => ({ id: m.id, time: m.when, title: m.title }))} />
-      )}
-      {completed.length > 0 && (
-        <ItemList
-          icon={<CheckIcon size={15} />}
-          label="Completed — no longer your action"
-          hint="Still open in your Planner? Mark it done here."
-          items={completed}
-          empty=""
-          statusOf={statusOf}
-          sinceOf={sinceOf}
+          <section className="panel pnl" id="waiting" aria-labelledby="h-waiting">
+            <div className="pnl-h">
+              <h2 className="h2" id="h-waiting">
+                Waiting on others <span className="lbl">{chase.length}</span>
+              </h2>
+            </div>
+            <p className="meta pnl-hint">Customer or third party has the next move — chase if needed.</p>
+            {chase.length > 0 ? <div className="list">{chase.map((i) => row(i, "Waiting on others", takeDismiss(i)))}</div> : <p className="empty">Nobody to chase.</p>}
+          </section>
+
+          {also.length > 0 && (
+            <section className="panel" id="also" aria-labelledby="h-also">
+              <div className="pnl also-h">
+                <h2 className="lbl" id="h-also">
+                  Also in this brief
+                </h2>
+              </div>
+              <div className="more" role="group" aria-label="Show a list">
+                {also.map((g) => (
+                  <button
+                    key={g.key}
+                    className={shown.has(g.key) ? "chip on" : "chip"}
+                    aria-expanded={shown.has(g.key)}
+                    aria-controls={`also-${g.key}`}
+                    onClick={() => toggle(g.key)}
+                  >
+                    <b>{g.n}</b>
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+              {also
+                .filter((g) => shown.has(g.key))
+                .map((g) => (
+                  <div key={g.key} id={`also-${g.key}`} className="also-list">
+                    <div className="also-t">
+                      <span className="lbl">
+                        {g.n} {g.label}
+                      </span>
+                      <span className="meta">{g.hint}</span>
+                    </div>
+                    <div className="list">{g.rows()}</div>
+                  </div>
+                ))}
+            </section>
+          )}
+
+          <section className="panel pnl this-brief" aria-labelledby="h-this">
+            <h2 className="lbl" id="h-this">
+              This brief
+            </h2>
+            <div className="r-title">{brief.title}</div>
+            <div className="meta">
+              Read from {FORMAT_LABEL[brief.format]}
+              {pastedAt ? ` · ${pasted} on ${dayLabel(pastedAt)}` : ""}
+            </div>
+            <div className="acts">
+              <button className="btn" onClick={onClear}>
+                Delete this brief
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {open && (
+        <ItemSheet
+          item={open.item}
+          ctx={ctxOf(open.item, open.carriedFrom)}
+          actions={open.actions}
+          group={open.group}
           briefTitle={brief.title}
-          onComplete={onComplete}
+          onClose={() => setOpen(null)}
         />
-      )}
-      {fyi.length > 0 && (
-        <ItemList icon={<FlagIcon size={15} />} label="FYI — worth noting" hint="No action needed" items={fyi} empty="" statusOf={statusOf} sinceOf={sinceOf} briefTitle={brief.title} />
       )}
     </>
-  );
-}
-
-function ItemList({
-  icon,
-  label,
-  hint,
-  items,
-  empty,
-  statusOf,
-  sinceOf,
-  briefTitle,
-  onTake,
-  onDismiss,
-  onComplete,
-}: {
-  icon: ReactNode;
-  label: string;
-  hint?: string;
-  items: BriefItem[];
-  empty: string;
-  statusOf: (item: BriefItem) => ItemStatus;
-  sinceOf: (item: BriefItem) => string | undefined;
-  briefTitle?: string;
-  onTake?: (item: BriefItem, edit?: TakeEdit) => void;
-  onDismiss?: (item: BriefItem) => void;
-  onComplete?: (item: BriefItem) => void;
-}) {
-  return (
-    <Card>
-      <SectionHeader icon={icon} label={label} hint={hint} count={items.length} />
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, margin: "0 -10px" }}>
-        {items.map((item) => (
-          <BriefItemRow
-            key={item.id}
-            item={item}
-            status={statusOf(item)}
-            since={sinceOf(item)}
-            briefTitle={briefTitle}
-            onTake={onTake && ((edit) => onTake(item, edit))}
-            onDismiss={onDismiss && (() => onDismiss(item))}
-            onComplete={onComplete && (() => onComplete(item))}
-          />
-        ))}
-        {items.length === 0 && <div style={{ fontSize: 14, color: "var(--text-faint)", padding: "4px 10px" }}>{empty}</div>}
-      </div>
-    </Card>
   );
 }

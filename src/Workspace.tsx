@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { Header } from "./components/Header";
-import { Card } from "./components/Card";
+import { Shell } from "./components/Shell";
 import { HistoryView, type BriefSummary } from "./components/HistoryView";
 import { BriefImportCard } from "./components/BriefImportCard";
 import { BriefView } from "./components/BriefView";
 import { MyTasksView } from "./components/MyTasksView";
 import { PromptPanel } from "./components/PromptPanel";
-import { ArchiveView } from "./components/ArchiveView";
 import type { ItemStatus } from "./components/BriefItemRow";
 import { XIcon } from "./components/icons";
+import { useNow } from "./lib/hooks";
+import { clockTime, dayLabel, fromIsoDate, longDayLabel, zoneLabel } from "./lib/format";
 
 import { normTitle, parseBrief, type BriefItem, type ParsedBrief } from "./lib/brief";
 import * as db from "./lib/db";
@@ -51,6 +51,27 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
   const [promptOpen, setPromptOpen] = useState(false);
   const [taskIds, setTaskIds] = useState<Map<string, string>>(new Map()); // brief item id → Planner task id
   const inFlight = useRef(new Set<string>()); // item keys being saved, to ignore double clicks
+  const [pasteOpen, setPasteOpen] = useState(false); // the paste box, when a brief is already showing
+  const [pasteFocus, setPasteFocus] = useState(0); // bumps each time Paste brief is pressed
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null); // the last successful read from the database
+  const [loadFailed, setLoadFailed] = useState(false); // the first read failed: nothing below is known, so no "No brief yet"
+  const now = useNow();
+
+  // A new tab opens at its top, not part-way down where the last one was scrolled (phones scroll
+  // the whole page). Before paint, and instant: the page's smooth scrolling is for in-page jumps.
+  const shownTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [tab]);
+  // Leaving Today forgets the last Paste brief press: a paste box left open would otherwise take focus again
+  // when Today remounts it, and scroll the page down to it. Every other tab change goes to Today (Paste brief
+  // bumps the key in the same go, so it still focuses).
+  function changeTab(t: Tab) {
+    setTab(t);
+    if (t !== "today") setPasteFocus(0);
+  }
 
   useEffect(() => {
     let unsubscribe = () => {};
@@ -69,12 +90,18 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
         clearTimeout(timers.get(table));
         timers.set(
           table,
-          setTimeout(() => loaders[table]().catch((err: unknown) => setError(`Live update failed: ${message(err)}`)), 200),
+          setTimeout(
+            () =>
+              loaders[table]()
+                .then(() => setSyncedAt(new Date()))
+                .catch((err: unknown) => setError(`Live update failed: ${message(err)}`)),
+            200,
+          ),
         );
       });
     (async () => {
       setStoreMode(await db.detectStore());
-      void db.pruneOld().catch(() => {}); // housekeeping: the 30-day archive limit also applies when nobody pastes
+      void db.pruneOld().catch(() => {}); // housekeeping: the 30-day limit on earlier briefs also applies when nobody pastes
       const [b, t, d, h, p] = await Promise.all([db.fetchBriefs(), db.fetchTasks(), db.fetchDismissed(), db.fetchHistory(), db.fetchPrompt()]);
       if (cancelled) return;
       setPrompt(p);
@@ -82,9 +109,13 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
       setTasks(t);
       setDismissed(d);
       setHistory(h);
+      setSyncedAt(new Date());
       unsubscribe = subscribe();
     })()
-      .catch((err: unknown) => setError(`Couldn't load your data: ${message(err)}`))
+      .catch((err: unknown) => {
+        setLoadFailed(true);
+        setError(`Couldn't load your data: ${message(err)}`);
+      })
       .finally(() => setLoading(false));
 
     return () => {
@@ -290,7 +321,7 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
   function handleRemoveTask(task: MyTask) {
     if (
       !window.confirm(
-        `Delete "${task.title}" from your Planner?\n\nIt goes back to Today (or the Archive, if it's from an older brief) so you can take it again later.`,
+        `Delete "${task.title}" from your Planner?\n\nIt goes back to Today (or to History's earlier items, if it's from an older brief) so you can take it again later.`,
       )
     )
       return;
@@ -300,115 +331,147 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
     });
   }
 
-  return (
-    <div
-      style={{
-        width: "100%",
-        minHeight: "100vh",
-        padding: "clamp(12px, 4vw, 40px) clamp(12px, 4vw, 40px) 64px",
-        boxSizing: "border-box",
-        display: "flex",
-        justifyContent: "center",
-      }}
-    >
-      <div style={{ width: "100%", maxWidth: 980, display: "flex", flexDirection: "column", gap: 18 }}>
-        <Header
-          tab={tab}
-          onTabChange={setTab}
-          taskCount={tasks.filter((t) => !t.done).length}
-          email={email}
-          onSignOut={onSignOut}
-          status={
-            brief
-              ? `Brief · ${brief.date?.toLocaleDateString(undefined, { day: "numeric", month: "short" }) ?? shortDate(current!.briefDate)}`
-              : "No brief yet"
-          }
-        />
+  function openPaste() {
+    setTab("today");
+    setPasteOpen(true);
+    setPasteFocus((n) => n + 1);
+  }
 
-        <main style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        {error && (
-          <Card style={{ borderColor: "var(--badge-urgent-text)" }}>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, fontSize: 14, color: "var(--do-text)" }}>
-              <div style={{ flex: 1 }}>{error}</div>
-              <button className="btn btn-icon" onClick={() => setError(null)} title="Dismiss" aria-label="Dismiss" style={{ width: 26, height: 26 }}>
-                <XIcon size={12} />
+  const pastedAt = current ? new Date(current.createdAt) : null;
+  const briefDay = brief?.date ?? (current ? fromIsoDate(current.briefDate) : null);
+  const pasted = pastedAt ? ` · pasted ${clockTime(pastedAt)}` : "";
+  const phoneLabel =
+    tab === "today"
+      ? briefDay
+        ? `${dayLabel(briefDay)}${pasted}`
+        : `${dayLabel(now)} · ${loadFailed ? "Couldn't load" : "No brief yet"}`
+      : tab === "tasks"
+        ? `${dayLabel(now)} · Your Planner`
+        : `History · ${db.KEEP_DAYS.briefs} days of briefs`;
+  const zone = zoneLabel(now);
+
+  return (
+    <Shell
+      tab={tab}
+      onTab={changeTab}
+      taskCount={tasks.filter((t) => !t.done).length}
+      onPaste={openPaste}
+      onSignOut={onSignOut}
+      email={email}
+      syncedAt={syncedAt}
+      phoneLabel={phoneLabel}
+      status={
+        brief
+          ? `Brief · ${brief.date?.toLocaleDateString(undefined, { day: "numeric", month: "short" }) ?? shortDate(current!.briefDate)}`
+          : loadFailed
+            ? "Couldn't load"
+            : "No brief yet"
+      }
+    >
+      {error && (
+        <div className="panel banner banner--bad" role="alert">
+          <span className="banner-ico" aria-hidden="true">
+            ▲
+          </span>
+          <div className="banner-text">{error}</div>
+          <button className="icon-btn" onClick={() => setError(null)} title="Dismiss" aria-label="Dismiss this message">
+            <XIcon />
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="panel pnl loading" role="status">
+          <span className="dot dot--ok" aria-hidden="true" />
+          Loading your brief…
+        </div>
+      ) : tab === "history" ? (
+        <HistoryView
+          entries={history}
+          briefs={briefSummaries}
+          openTasks={tasks.filter((t) => !t.done).length}
+          onViewBrief={(id) => {
+            setViewingId(id);
+            setTab("today");
+          }}
+          onClearAll={handleClearAll}
+          archived={archived}
+          keepDays={db.KEEP_DAYS.briefs}
+          historyDays={db.KEEP_DAYS.history}
+          dismissed={dismissed}
+          statusOf={statusOf}
+          sinceOf={sinceOf}
+          onTake={handleTake}
+          loadFailed={loadFailed}
+        />
+      ) : tab === "tasks" ? (
+        <MyTasksView tasks={tasks} loadFailed={loadFailed} onToggleDone={handleToggleDone} onRemove={handleRemoveTask} onEdit={handleEditTask} />
+      ) : (
+        <>
+          <div className="greet ph">
+            <h1 className="h1">Morning brief</h1>
+          </div>
+          <div className="greet lap">
+            <div>
+              <div className="lbl page-lbl">{briefDay ? `${longDayLabel(briefDay)}${pasted}` : `${longDayLabel(now)} · ${loadFailed ? "Couldn't load" : "No brief yet"}`}</div>
+              <h1 className="h1">Morning brief</h1>
+            </div>
+            <div className="bigclock" aria-label={`Time ${clockTime(now)}`}>
+              <div className="t">
+                {clockTime(now)}
+                {zone && <small>{zone}</small>}
+              </div>
+            </div>
+          </div>
+
+          {current && current.id !== briefs[0]?.id && (
+            <div className="panel banner">
+              <div className="banner-text">
+                Viewing a past brief from <strong>{shortDate(current.briefDate)}</strong>.
+              </div>
+              <button className="btn" onClick={() => setViewingId(null)}>
+                Back to latest
               </button>
             </div>
-          </Card>
-        )}
-
-        {loading ? (
-          <div className="card" style={{ alignItems: "center", padding: 32 }}>
-            <span className="shimmer-text" style={{ fontSize: 15, fontWeight: 600 }}>
-              Loading your brief…
-            </span>
-          </div>
-        ) : tab === "history" ? (
-          <HistoryView
-            entries={history}
-            briefs={briefSummaries}
-            openTasks={tasks.filter((t) => !t.done).length}
-            onViewBrief={(id) => {
-              setViewingId(id);
-              setTab("today");
-            }}
-            onClearAll={handleClearAll}
-          />
-        ) : tab === "archive" ? (
-          <ArchiveView
-            archived={archived}
-            keepDays={db.KEEP_DAYS.briefs}
-            dismissed={dismissed}
-            statusOf={statusOf}
-            sinceOf={sinceOf}
-            onTake={handleTake}
-          />
-        ) : tab === "tasks" ? (
-          <MyTasksView tasks={tasks} onToggleDone={handleToggleDone} onRemove={handleRemoveTask} onEdit={handleEditTask} />
-        ) : (
-          <>
-            {current && current.id !== briefs[0]?.id && (
-              <Card>
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, fontSize: 14, color: "var(--text-muted)" }}>
-                  <div style={{ flex: 1 }}>
-                    Viewing a past brief from <strong style={{ color: "var(--text)" }}>{shortDate(current.briefDate)}</strong>.
-                  </div>
-                  <button className="btn" onClick={() => setViewingId(null)}>
-                    Back to latest
-                  </button>
-                </div>
-              </Card>
-            )}
-            {storeMode === "local" && (
-              <div style={{ fontSize: 12.5, color: "var(--text-faint)", padding: "0 6px" }}>
-                Planner sync is on. Pasted briefs and history are kept in this browser until{" "}
-                <code>supabase/schema.sql</code> is run in the Planner's Supabase project.
-              </div>
-            )}
-            {promptOpen && prompt && <PromptPanel saved={prompt} onSave={handleSavePrompt} onClose={() => setPromptOpen(false)} />}
+          )}
+          {storeMode === "local" && (
+            <p className="meta local-note">
+              Planner sync is on. Pasted briefs and history are kept in this browser until <code>supabase/schema.sql</code> is run in the Planner's Supabase
+              project.
+            </p>
+          )}
+          {promptOpen && prompt && <PromptPanel saved={prompt} onSave={handleSavePrompt} onClose={() => setPromptOpen(false)} />}
+          {(!brief || pasteOpen) && (
             <BriefImportCard
-              brief={brief}
+              hasBrief={!!brief}
               prompt={prompt}
-              onText={handleBriefText}
-              onClear={handleClearBrief}
+              onText={(text) => {
+                const ok = handleBriefText(text);
+                if (ok) setPasteOpen(false);
+                return ok;
+              }}
+              onCancel={() => setPasteOpen(false)}
               onOpenPrompt={() => setPromptOpen((o) => !o)}
+              focusKey={pasteFocus}
             />
-            {brief && (
-              <BriefView
-                brief={brief}
-                hidden={(id) => dismissed.has(id)}
-                statusOf={statusOf}
-                sinceOf={sinceOf}
-                onTake={handleTake}
-                onDismiss={handleDismiss}
-                onComplete={handleCompleteFromBrief}
-                carried={carried}
-              />
-            )}
-          </>
-        )}
-        </main>
-      </div>
-    </div>
+          )}
+          {brief && (
+            <BriefView
+              brief={brief}
+              hidden={(id) => dismissed.has(id)}
+              statusOf={statusOf}
+              sinceOf={sinceOf}
+              onTake={handleTake}
+              onDismiss={handleDismiss}
+              onComplete={handleCompleteFromBrief}
+              carried={carried}
+              pastedAt={pastedAt}
+              now={now}
+              onClear={handleClearBrief}
+            />
+          )}
+        </>
+      )}
+    </Shell>
   );
 }

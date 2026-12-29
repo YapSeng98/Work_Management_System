@@ -23,7 +23,25 @@ npm install
 npm run dev      # http://localhost:5173
 npm run build    # type-check + production build
 npm run lint
-npm test         # regression tests (made-up sample briefs in src/lib/brief/fixtures)
+npm test         # regression tests (made-up sample briefs in src/lib/brief/fixtures) + the Lumen kit check
+```
+
+### The look (Lumen)
+
+The app uses the **Lumen** design shared with the Planner and the Knowledge app (approved 24 Dec 2026):
+`src/styles/lumen/` holds byte copies of the shared tokens, components, shell and local fonts (no font
+host; `tests/lumen-kit.test.mjs` pins their sha1), loaded in a low cascade layer by `lumen-layer.css`.
+`src/styles/brief.css` is the Daily Brief's own part; resets of Lumen's own rules go in its
+`@layer lumen-guard`, never unlayered. Dark or light: the saved choice (sun / moon button), else the
+device's; `index.html` sets it before any script loads, so there's no flash. No starfield, and reduced
+motion stops every animation.
+
+**End-to-end check** (laptop 1366, phones 390 and 360, dark and light; signed in, with a fake
+Supabase answered inside the page; Playwright is not a dependency, so point `PW_DIR` at a local copy):
+
+```sh
+VITE_SUPABASE_URL=https://stub.supabase.test VITE_SUPABASE_ANON_KEY=stub vite build --outDir /tmp/brief-build
+PW_DIR=<folder with node_modules/playwright> node e2e/lumen.e2e.mjs --build /tmp/brief-build --out /tmp/brief-e2e --shots
 ```
 
 Pushing to `main` deploys to GitHub Pages via `.github/workflows/deploy.yml`.
@@ -58,7 +76,7 @@ keeps one copy. **History → Clear all data** wipes briefs, dismissed items and
 - **Edit in My Tasks** (✏️): title, due date, priority, group and notes. Only the fields
   that changed are pushed (`sync_push` with `base_rev`), and the "— Daily Brief" footer is
   always kept exactly once (a footer typed into the notes is dropped). Deleting a task
-  soft-deletes it in the Planner and its item becomes takeable again on Today / Archive.
+  soft-deletes it in the Planner and its item becomes takeable again on Today / History.
 - Live updates: Realtime on the `brief_*` tables plus the Planner's `sync_signals`
   (bumped on every task change from any device).
 
@@ -67,19 +85,23 @@ keeps one copy. **History → Clear all data** wipes briefs, dismissed items and
 | Path | What it does |
 | --- | --- |
 | `src/App.tsx` | Auth gate: setup notice → sign-in → workspace |
-| `src/Workspace.tsx` | Today / My Tasks / History tabs and all handlers |
+| `src/Workspace.tsx` | Today / My Tasks / History and all handlers |
+| `src/components/Shell.tsx` | Lumen shell: rail + top bar (laptop), top row + tab bar with Paste brief (phone), theme, sign out |
 | `src/lib/brief/` | Analyses a pasted brief: `jsonFormat` (structured block), `ownershipFormat` (Section A/B/C report), `priorityFormat` (Critical/High/Medium report), `execFormat` (Executive Work Brief), `dailyFormat` (older Daily Work Brief) |
 | `src/lib/prompt.ts` | Generic prompt template and the "add data section" helper |
 | `src/lib/db.ts` | All Supabase reads/writes (brief_* tables, Planner tasks via sync_push) |
 | `src/lib/planner.ts` | Planner bridge: username login, priority / due / notes mapping, push items |
 | `src/lib/supabase.ts` | Supabase client from `VITE_SUPABASE_*` env vars |
 | `supabase/schema.sql` | `brief_*` tables + RLS, for the Planner's Supabase project |
-| `src/components/` | Paste card, brief view, My Tasks, history, login |
+| `src/components/` | Paste box, brief view (HUD, Pending you, side panels), item row and detail sheet, My Tasks, History, login |
+| `src/lib/theme.ts` | Dark / light: saved choice, else the device's (same rule as the head script in `index.html`) |
+| `e2e/` | End-to-end check of the Lumen look and every function, on a fake Supabase (see above) |
 
 ### How a brief is analysed
 
-Paste a brief into the **Paste brief** box on the Today tab — it's analysed as soon
-as it's pasted and saved to the `briefs` table. These layouts are understood, tried in order:
+Press **Paste brief** (top bar on a laptop, the button in the tab bar on a phone; with no brief
+yet the box is already open on Today) and paste — it's analysed as soon as it's pasted and saved
+to the `briefs` table. **Copy my prompt** and **My prompt** sit under the box. These layouts are understood, tried in order:
 
 1. **Structured JSON block** — most reliable. Either this app's schema (`items`, with
    owner, urgency, waiting_on, category, why, risk, due date, Top rank, suggested reply)
@@ -112,7 +134,10 @@ Items are grouped as:
 - **Possible — verify first** — "possible" actions (ownership unclear), kept out of
   *Pending you* until checked.
 - **Pending you** — items where the next move is yours, ranked by priority tag,
-  the brief's Top 5, and deadline wording ("EOD", "ASAP", "end of week").
+  the brief's Top 5, and deadline wording ("EOD", "ASAP", "end of week"). Today opens with a
+  panel of the brief's numbers (taken so far, pending you, to do today, meetings, waiting) and
+  the brief's own AI summary; tap an item's title for its detail (suggested reply with Copy,
+  Edit & take, and exactly what goes to the Planner).
 - **Waiting on others** — items in "Waiting for Customer" or whose action is to chase / track sign-off.
 - **Meetings** and **FYI** (no action; also anything listed under "Closed").
 
@@ -133,9 +158,11 @@ task (priority from urgency, due date from the brief, details in its notes) and 
   neither took nor dismissed, and that today's brief no longer mentions (by ticket, id or
   title) are listed under *Pending you* with the date they came from. Only an item's most
   recent mention counts, so anything a newer brief completed or reassigned is not carried.
-- **Archive tab** — every earlier item (mine, the team's or waiting on others) that today's
-  brief no longer mentions, grouped by brief date with "Deletes in N days", searchable and
-  filterable by owner. Any of them can be taken into the Planner. Briefs — and so their
-  archived items — are deleted after 30 days.
-- **History tab** — stats for the last 7 days, every past brief (click **View** to
-  reopen it on Today) and the full activity log, all read from the database.
+- **History** — *Earlier items* (what the Archive tab used to be, folded in on 24 Dec 2026):
+  every earlier item (mine, the team's or waiting on others) that today's brief no longer
+  mentions, grouped by brief date with "Deletes in N days", searchable and filterable by owner;
+  any of them can be taken into the Planner. Briefs — and so their earlier items — are deleted
+  after 30 days. Also the last 7 days' numbers, every past brief (**View** reopens it on Today),
+  the full activity log, all read from the database, and **Clear all data**.
+- *Possible — verify first*, *Owned by your team*, *FYI*, *Carried over* and *Completed* sit
+  under **Also in this brief** on Today: tap a count to open that list.

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import "./styles/global.css";
 
 import { supabase } from "./lib/supabase";
 import { clearLegacyStorage } from "./lib/storage";

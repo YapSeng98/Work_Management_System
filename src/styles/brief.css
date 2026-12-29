@@ -1,0 +1,326 @@
+/* ======================================================================
+   The Daily Brief on Lumen (design approved by the owner 2026-12-24; mock:
+   .claude/team/review/mock/hightech/brief/brief.css). Loaded last. The
+   shared tokens, components and shell are byte copies in styles/lumen/
+   (sha1 pinned by tests/lumen-kit.test.mjs); this file holds only the Daily
+   Brief's own parts. Rules kept here:
+   - only transform and opacity animate; nothing loops at rest except the
+     shared sync ping, and reduced motion stops everything (lumen.css);
+   - no starfield and no canvas (the stars are switched off below);
+   - blur only on the bars and the sheet;
+   - touch targets 46–48 px, text 12 px or more, token colours only;
+   - state never by colour alone (a shape or a word with it).
+   ====================================================================== */
+
+/* ---------------------------------------------------------------------
+   0. Guards: resets of Lumen's own properties, in a cascade layer just
+      above `lumen` (lumen-layer.css is imported first, so `lumen` is the
+      first layer). They beat the Lumen rules they reset; every unlayered
+      rule in this file still beats them.
+   --------------------------------------------------------------------- */
+@layer lumen-guard {
+  .stage::after { content: none; animation: none; } /* no starfield: the aurora and grid stay */
+}
+
+/* ---------------------------------------------------------------------
+   1. Page, shell and shared bits
+   --------------------------------------------------------------------- */
+html { scroll-padding-top: 12px; }
+@media (min-width: 1000px) { html { scroll-padding-top: 80px; } } /* below the sticky top bar */
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+html.sheet-open { overflow: hidden; }
+::selection { background: rgb(var(--accent-rgb) / .3); }
+.stage { z-index: 0; }
+#root { position: relative; z-index: 1; } /* above the fixed stage (the shell's #app rule, for this app's root) */
+code { font: 500 max(12px, .92em) var(--font-data); padding: 1px 5px; border-radius: 5px; background: var(--accent-soft); color: var(--text-1); overflow-wrap: anywhere; }
+mark { background: rgb(var(--accent-rgb) / .22); color: inherit; border-radius: 3px; padding: 0 1px; }
+.mk { color: var(--accent); }
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.dot--ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.empty { margin: 6px 4px; font-size: 14px; color: var(--text-2); }
+.page-lbl { margin-bottom: 10px; }
+.side { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+.tabbar.bar-blur { background: var(--surface-bar); } /* nearly opaque: page text never shows through where a browser draws no blur */
+.col { min-width: 0; container-type: inline-size; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sp { flex: 1; }
+
+/* the rail's tabs are buttons (no URLs): the shell's `.rail a` look */
+@media (min-width: 1000px) {
+  .rail .nav { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--text-2); font: 600 14px/1.2 var(--font-text); text-align: left; transition: background var(--t-state), color var(--t-state); }
+  .rail .nav svg { width: 19px; height: 19px; flex: none; }
+  .rail .nav:hover { background: var(--well); color: var(--text-1); }
+  .rail .nav[aria-current='page'] { background: var(--accent-soft); color: var(--text-1); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .rail .nav[aria-current='page']::before { content: ''; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); box-shadow: var(--glow-sm); }
+  .rail .nav[aria-current='page'] svg { color: var(--accent-text); }
+  .rail .nav-count { margin-left: auto; }
+  .rail .brand .mk { filter: drop-shadow(0 0 6px var(--accent-glow)); }
+  .rail .apps a .ext { width: 14px; height: 14px; margin-left: auto; }
+  .rail-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 10px 12px 0; }
+  .rail-meta .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+  .tb-status { color: var(--text-2); }
+}
+
+/* the phone's top row: date + sync, theme, sign out (the clock is on the laptop) */
+.top { grid-template-columns: minmax(0, 1fr) auto auto; }
+
+/* touch screens: 46–48 px targets (an exact 44 px box at a fractional position can measure 43) */
+@media (pointer: coarse) {
+  .btn { min-height: 46px; }
+  .icon-btn { width: 46px; height: 46px; }
+  .chip { min-height: 40px; min-width: 46px; }
+  .chip::after { top: -4px; bottom: -4px; }
+  .input, textarea, select { font-size: 16px; } /* iOS Safari zooms into smaller text boxes */
+}
+.btn--danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.btn--danger:hover { border-color: var(--bad); }
+
+/* banners: errors, a past brief, the browser-only notice */
+.banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 12px 12px 16px; margin: 0 0 12px; font-size: 14px; }
+.banner-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.banner--bad { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.banner-ico { color: var(--bad); font-weight: 800; }
+.local-note { margin: 0 4px 12px; }
+.loading { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+
+/* forms (the paste box, the editors, sign in) */
+.input { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--well);
+  color: var(--text-1); font: 400 15px/1.45 var(--font-text); transition: border-color var(--t-state), box-shadow var(--t-state); }
+.input::placeholder { color: var(--text-3); }
+.input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 4px var(--accent-soft); }
+textarea.input { resize: vertical; line-height: 1.55; }
+.input.mono, .prompt-text { font: 500 13px/1.55 var(--font-data); }
+select.input { appearance: auto; }
+.form { display: flex; flex-direction: column; gap: 12px; }
+.form-h { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: var(--accent-text); }
+.fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: none; }
+.fld-row { display: flex; flex-wrap: wrap; gap: 12px; }
+/* side by side in a row only: in the column .form a basis turned into height (lone fields were 150 px tall) */
+.fld-row > .fld { flex: 1 1 150px; }
+.hint { font-size: 12px; color: var(--text-3); font-weight: 600; overflow-wrap: anywhere; }
+.form-acts { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.editor { padding: 14px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.err, .warn-line { margin: 0; font-size: 13px; font-weight: 600; }
+.err { color: var(--bad); }
+.warn-line { color: var(--warn); }
+
+/* ---------------------------------------------------------------------
+   2. Today: the paste box, the prompt, the brief HUD
+   --------------------------------------------------------------------- */
+.paste { display: flex; flex-direction: column; gap: 10px; padding: 16px; margin-bottom: 14px; }
+.paste-h { display: flex; align-items: center; gap: 10px; }
+.paste .meta { margin: 0; }
+.paste-box { min-height: 140px; }
+.prompt-panel { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.prompt-panel .pnl-h, .pnl-h { margin-bottom: 0; }
+.prompt-panel .h2 svg { width: 18px; height: 18px; color: var(--accent-text); align-self: center; }
+.prompt-panel .meta { margin: 0; }
+.prompt-text { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 14px; border-radius: var(--r-md);
+  background: var(--well); border: 1px solid var(--line); color: var(--text-2); }
+
+/* the brief HUD: ring + 4 jump tiles + the AI summary line (the mock's) */
+.bhud { padding: 0; overflow: hidden; }
+.bhud-top { display: flex; align-items: center; gap: 12px; padding: 14px 14px 10px; }
+.bhud-top .ring b { font-size: 14px; }
+.bhud-meta { min-width: 0; }
+.bhud-meta .meta { margin-top: 4px; font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 12px 12px; }
+.tiles a { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-height: 62px; padding: 9px 10px; border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--well); color: var(--text-2); font-size: 12px; font-weight: 600; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.tiles a:hover { border-color: var(--accent-line); }
+.tiles a b { font: 700 22px/1 var(--font-display); color: var(--text-1); font-variant-numeric: tabular-nums; }
+.tiles a.hot { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text-1); }
+.bhud .hud-ai { padding-bottom: 20px; } /* clear of the corner brackets */
+.bhud .hud-ai .src { display: block; margin-top: 6px; font-size: 12px; color: var(--text-3); font-weight: 600; }
+.bhud .ai-body { min-width: 0; flex: 1; }
+.bhud .ai-body p { overflow-wrap: anywhere; }
+.changes { margin-top: 8px; }
+.changes ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: var(--text-1); }
+.counts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.counts .badge { white-space: normal; height: auto; min-height: 22px; padding-top: 3px; padding-bottom: 3px; }
+.counts .badge b { color: var(--text-1); font-variant-numeric: tabular-nums; }
+@container (min-width: 600px) {
+  .bhud { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .bhud-top { padding: 14px 4px 14px 16px; }
+  .bhud-meta { max-width: 104px; }
+  .tiles { padding: 12px 14px 12px 6px; }
+  .tiles a { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+  .bhud .hud-ai { grid-column: 1 / -1; }
+}
+
+/* ---------------------------------------------------------------------
+   3. Brief items (rank · title · who · next step · badges · Dismiss · Take)
+   --------------------------------------------------------------------- */
+.item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; padding: 12px 12px 10px; border-radius: var(--r-md);
+  background: var(--well); border: 1px solid transparent; transition: background var(--t-state), border-color var(--t-state); }
+.item.no-rk { grid-template-columns: minmax(0, 1fr); }
+.item:hover { background: var(--well-hover); border-color: var(--line); }
+.item.sel { border-color: var(--accent-line); background: var(--accent-soft); }
+.item .rk { align-self: start; font: 700 13px/22px var(--font-data); color: var(--text-3); text-align: center; }
+.item .rk.top { color: var(--accent-text); }
+.i-main { min-width: 0; }
+/* the title opens the detail; its tap area is the whole row (the buttons sit above it) */
+.i-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.i-open::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
+.i-open:hover .i-title, .i-open:hover .h-title { text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+.i-title { display: block; font-size: var(--fs-title); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.item .i-sub { margin-top: 3px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.i-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.i-badges .badge { max-width: 100%; white-space: normal; height: auto; min-height: 22px; padding-top: 3px; padding-bottom: 3px; line-height: 1.2; overflow-wrap: anywhere; }
+.i-next { display: flex; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--text-1); font-weight: 550; overflow-wrap: anywhere; min-width: 0; }
+.i-next svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--accent-text); }
+.item .i-acts { position: relative; z-index: 1; grid-column: 1; display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 6px; flex-wrap: wrap; }
+.item .i-acts .note { margin-right: auto; font-size: 12px; color: var(--text-3); font-weight: 600; }
+.item:not(.no-rk) .i-acts { grid-column: 2; }
+.item.is-taken .i-title { color: var(--text-2); }
+.in-tasks { height: 32px; padding: 0 12px; font-size: 13px; }
+@container (min-width: 600px) {
+  .item { grid-template-columns: 22px minmax(0, 1fr) auto; padding: 10px 10px 10px 12px; }
+  .item.no-rk { grid-template-columns: minmax(0, 1fr) auto; }
+  /* explicit columns: an item placed by row alone would take the first free cell (the rank's) */
+  .item .i-acts { grid-row: 1; margin-top: 0; align-self: center; flex-wrap: nowrap; }
+  .item:not(.no-rk) .i-acts { grid-column: 3; }
+  .item.no-rk .i-acts { grid-column: 2; }
+  .item .i-acts .note { display: none; }
+}
+
+/* meetings (time as the brief gives it, then the title) */
+.mrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; min-height: 52px; padding: 8px 12px 8px 0; border-radius: var(--r-md); background: var(--well); overflow: hidden; }
+.mrow .mt { align-self: stretch; display: flex; align-items: center; min-width: 52px; max-width: 9.5em; padding-left: 12px; border-left: 4px solid var(--meeting-line);
+  font: 650 14px/1.25 var(--font-data); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mrow .r-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+
+/* side panels */
+.pnl { padding: 14px; }
+.pnl-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.pnl-h .h2 { font-size: 18px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pnl-hint { margin: 6px 0 10px; }
+.side .panel { scroll-margin-top: 80px; }
+.also-h { padding-bottom: 0; }
+.more { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 14px; }
+.more .chip b { color: var(--text-1); font-variant-numeric: tabular-nums; }
+.also-list { padding: 0 14px 14px; }
+.also-t { display: flex; flex-direction: column; gap: 4px; margin: 2px 2px 10px; }
+.this-brief { display: flex; flex-direction: column; gap: 6px; }
+.this-brief .r-title { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.this-brief .acts { margin-top: 6px; }
+
+/* ---------------------------------------------------------------------
+   4. The item sheet (bottom sheet on a phone, inspector on a laptop)
+   --------------------------------------------------------------------- */
+.sheet { background: var(--surface-bar, var(--surface-3)); }
+.d-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.d-title { font: 700 22px/1.25 var(--font-display); letter-spacing: -.015em; margin: 6px 0 8px; overflow-wrap: anywhere; }
+.d-text { font-size: 14px; line-height: 1.5; color: var(--text-1); overflow-wrap: anywhere; }
+.d-next { font-size: 15px; margin-top: 0; }
+.kv .v { overflow-wrap: anywhere; }
+.reply { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.reply p { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.reply .acts { justify-content: flex-end; }
+.goes { min-height: 52px; }
+.goes .r-title { font-size: 15px; }
+.goes .r-sub { overflow-wrap: anywhere; }
+.sheet-foot { flex-wrap: wrap; align-items: center; }
+.sheet .editor { margin-top: 12px; }
+
+/* ---------------------------------------------------------------------
+   5. My Tasks
+   --------------------------------------------------------------------- */
+.sec-hint { font-size: 12px; text-align: right; }
+.qdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; align-self: center; }
+.q-do { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.q-schedule { background: var(--text-2); box-shadow: 0 0 0 4px var(--well-hover); }
+.q-delegate { background: var(--warn); box-shadow: 0 0 0 4px var(--warn-soft); }
+.q-later { background: var(--text-3); box-shadow: 0 0 0 4px var(--well); }
+.trow { flex-wrap: wrap; align-items: flex-start; padding: 10px 10px 10px 12px; }
+.trow .tick { margin-top: 1px; }
+.trow .r-title { overflow-wrap: anywhere; }
+.trow .i-badges .badge.data { font-family: var(--font-data); }
+.trow.is-done .r-title { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-3); }
+.trow .task-editor { flex: 1 1 100%; }
+.planner-note { display: flex; flex-direction: column; gap: 6px; }
+.planner-note .meta { margin: 0; }
+.empty-panel p { margin: 0; color: var(--text-2); font-size: 14px; }
+
+/* ---------------------------------------------------------------------
+   6. History (earlier items, activity, past briefs, last 7 days)
+   --------------------------------------------------------------------- */
+.sec-note { margin: -4px 4px 12px; }
+.sfield { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 6px 0 14px; border-radius: var(--r-md); background: var(--surface-2);
+  border: 1px solid var(--line-strong); }
+.sfield:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 4px var(--accent-soft); }
+.sfield svg { width: 20px; height: 20px; color: var(--accent-text); flex: none; }
+.sfield input { flex: 1; min-width: 0; min-height: 48px; border: 0; background: transparent; color: var(--text-1); font: 400 17px/1.3 var(--font-text); }
+.sfield input:focus { outline: none; }
+.sfield input::placeholder { color: var(--text-3); }
+.sfield .clear { border: 0; background: transparent; }
+/* a top label wraps to a second line rather than being cut (the shared shell.css cuts it with an ellipsis) */
+.top .when .lbl { white-space: normal; overflow-wrap: anywhere; }
+/* the app's own ✕ clears the search: hide the browser's (Chromium and WebKit draw one for type=search) */
+.sfield input::-webkit-search-cancel-button, .sfield input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 4px; }
+.match-count { margin: 8px 4px 0; font-size: 13px; }
+.grp-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 16px 4px 8px; flex-wrap: wrap; }
+.hit2 { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 60px; padding: 8px 8px 8px 10px;
+  border-radius: var(--r-md); background: var(--well); border: 1px solid transparent; }
+.hit2.sel { border-color: var(--accent-line); background: var(--accent-soft); }
+.hit2 .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); }
+.hit2 .ico svg { width: 18px; height: 18px; }
+.hit2 .h-main { min-width: 0; }
+.hit2 .h-title { display: block; font-weight: 600; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.hit2 .meta { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.hit2 .h-acts { position: relative; z-index: 1; display: flex; gap: 6px; align-items: center; }
+.hit2 .h-time { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.hit2.act--done .ico, .hit2.act--taken .ico { color: var(--ok); }
+.times { margin-left: 8px; vertical-align: 1px; }
+.hgroup + .hgroup .grp-h { margin-top: 18px; }
+.stats4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.stats4 > div { padding: 10px 12px; border-radius: var(--r-md); background: var(--well); border: 1px solid var(--line); min-width: 0; }
+.stats4 b { display: block; font: 700 22px/1.1 var(--font-display); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.brow { align-items: center; }
+.brow .r-main .lbl { margin-bottom: 4px; }
+.brow .r-title { font-size: 15px; overflow-wrap: anywhere; }
+.fresh { display: flex; flex-direction: column; gap: 8px; }
+.fresh .h2 { font-size: 18px; }
+.fresh .meta { margin: 0; }
+@media (max-width: 370px) {
+  .hit2 { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; }
+  .hit2 .ico { width: 30px; height: 30px; }
+}
+
+/* ---------------------------------------------------------------------
+   7. Sign in
+   --------------------------------------------------------------------- */
+.auth { position: relative; z-index: 1; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.auth-in { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 20px; }
+.auth-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.auth-brand .mk { filter: drop-shadow(0 0 8px var(--accent-glow)); }
+.auth-brand .meta { margin: 0; }
+.auth-card { padding: 22px; }
+.auth-card .meta { margin: 0; }
+.auth-go { width: 100%; min-height: 46px; }
+
+/* ---------------------------------------------------------------------
+   8. Narrow phones, and the light theme (the mock's rules, proposed for Lumen v1.1)
+   --------------------------------------------------------------------- */
+@media (max-width: 370px) {
+  .tiles { gap: 4px; padding: 0 10px 10px; }
+  .tiles a { padding: 8px 7px; }
+  .tiles a b { font-size: 20px; }
+  .stats4 b { font-size: 20px; }
+}
+:root, [data-theme='dark'] { --surface-bar: rgb(10 16 28 / .98); }
+[data-theme='light'] { --surface-bar: rgb(250 252 255 / .985); }
+/* light: rows that sit on the page get a solid surface, and labels on the page use --text-2 */
+[data-theme='light'] .item, [data-theme='light'] .hit2, [data-theme='light'] .trow, [data-theme='light'] .mrow { background: var(--surface-2); }
+[data-theme='light'] .item:hover { background: var(--surface-2); border-color: var(--line-strong); }
+[data-theme='light'] .sec .lbl, [data-theme='light'] .grp-h .lbl, [data-theme='light'] .grp-h .meta, [data-theme='light'] .page-h .lbl,
+[data-theme='light'] .top .lbl, [data-theme='light'] .greet .lbl, [data-theme='light'] .sync, [data-theme='light'] .empty { color: var(--text-2); }
+/* light badges on solid tints, so the tab bar's shadow or the page under them can't lower their contrast */
+[data-theme='light'] .badge--bad { background: color-mix(in srgb, var(--bad) 9%, #fff); }
+[data-theme='light'] .badge--warn { background: color-mix(in srgb, var(--warn) 10%, #fff); }
+[data-theme='light'] .badge--ok { background: color-mix(in srgb, var(--ok) 10%, #fff); }
+[data-theme='light'] .badge--accent { background: color-mix(in srgb, var(--accent) 10%, #fff); }
+/* light: a shorter, lighter tab-bar shadow keeps 12 px badges just above it at 4.5:1 or more */
+[data-theme='light'] .tabbar { box-shadow: 0 -4px 18px -10px rgb(20 40 80 / .20); }

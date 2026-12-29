@@ -173,3 +173,78 @@ export function BookIcon(props: IconProps) {
     </svg>
   );
 }
+
+/* Lumen shell icons (the same 24px grid and 1.8 stroke as the shared lumen.js set). */
+
+export function TodayIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  );
+}
+
+export function HistoryIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" />
+      <path d="M12 8v4l3 2" />
+    </svg>
+  );
+}
+
+export function PasteIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="6" y="4" width="12" height="17" rx="2" />
+      <path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" />
+    </svg>
+  );
+}
+
+export function SunIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1 1M17.4 17.4l1 1M5.6 18.4l1-1M17.4 6.6l1-1" />
+    </svg>
+  );
+}
+
+export function MoonIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+    </svg>
+  );
+}
+
+export function ExternalIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  );
+}
+
+export function SearchIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </svg>
+  );
+}
+
+/** The Daily Brief mark (the mock's: a ring, three lines and a live dot). */
+export function BriefMark(props: IconProps) {
+  const { size = 30, ...rest } = props;
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" {...rest}>
+      <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" strokeOpacity=".75" strokeWidth="2" />
+      <path d="M10.5 12.5h11M10.5 16h11M10.5 19.5h6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="26.4" cy="10" r="2.6" fill="currentColor" />
+    </svg>
+  );
+}

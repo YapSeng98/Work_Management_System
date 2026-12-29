@@ -1,6 +1,6 @@
 export type Quadrant = "do" | "schedule" | "delegate" | "later";
 
-export type Tab = "today" | "tasks" | "archive" | "history";
+export type Tab = "today" | "tasks" | "history"; // the Archive is part of History (approved 2026-12-24)
 
 export interface Meeting {
   id: string;

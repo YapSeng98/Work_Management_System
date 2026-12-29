@@ -1,0 +1,7 @@
+/* The shared Lumen components and shell (styles/lumen/, byte copies of the Planner's and the
+   Knowledge app's; tests/lumen-kit.test.mjs pins their sha1). They sit in the `lumen` cascade
+   layer, so every unlayered Daily Brief rule (brief.css) wins over them. The few resets of
+   Lumen's own properties sit in `lumen-guard`, just above `lumen` (brief.css, top), never
+   unlayered. Imported first, so `lumen` is the first layer. */
+@import './lumen/lumen.css' layer(lumen);
+@import './lumen/shell.css' layer(lumen);
