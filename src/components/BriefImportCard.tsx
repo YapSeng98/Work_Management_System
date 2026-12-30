@@ -16,7 +16,7 @@ export function BriefImportCard({
 }: {
   hasBrief: boolean;
   prompt: SavedPrompt | null;
-  onText: (text: string) => boolean;
+  onText: (text: string) => true | string; // true: read and saved; else what to tell the person
   onCancel: () => void;
   onOpenPrompt: () => void;
   focusKey: number; // changes each time Paste brief is pressed
@@ -49,11 +49,12 @@ export function BriefImportCard({
       setError(null);
       return;
     }
-    if (onText(text)) {
+    const r = onText(text);
+    if (r === true) {
       setDraft("");
       setError(null);
     } else {
-      setError("Couldn't find any items in this text — paste the full Daily Work Brief, including the section headings.");
+      setError(r || "Couldn't find any items in this text — paste the full Daily Work Brief, including the section headings.");
     }
   }
 

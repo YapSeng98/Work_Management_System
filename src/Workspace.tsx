@@ -12,6 +12,7 @@ import { useNow } from "./lib/hooks";
 import { clockTime, dayLabel, fromIsoDate, longDayLabel, zoneLabel } from "./lib/format";
 
 import { normTitle, parseBrief, type BriefItem, type ParsedBrief } from "./lib/brief";
+import { headingOf } from "./lib/brief/sectionFormat";
 import * as db from "./lib/db";
 import { taskIdFor, type TakeEdit } from "./lib/planner";
 import { archivedItems, carriedOver } from "./lib/carryOver";
@@ -217,9 +218,18 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
     setHistory((prev) => [entry, ...prev]);
   }
 
-  function handleBriefText(text: string) {
-    const parsed = analyse(text);
-    if (!parsed) return false;
+  // A paste is saved only with at least one action read from it; otherwise it says which lines it didn't recognise
+  // (QA 2026-12-30: 0 actions plus junk "meetings" was saved as a good brief with no warning).
+  function handleBriefText(text: string): true | string {
+    if (!text.trim()) return "";
+    const parsed = parseBrief(text);
+    // meetings but no actions: saved, and the brief says "Found N meetings, no actions" (CR S4: the old app saved these too)
+    if (!parsed.items.length && !parsed.meetings.length) {
+      // the lines nothing placed; headings are recognised, so they are never listed (CR S4)
+      const lines = (parsed.unrecognised?.length ? parsed.unrecognised : text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !headingOf(l))).slice(0, 3);
+      const cut = (l: string) => (l.length > 60 ? l.slice(0, 57) + "…" : l);
+      return `Didn't recognise these lines, so nothing was saved: ${lines.map((l) => `“${cut(l)}”`).join(", ")}. Paste the whole summary with its headings (e.g. “1. Action Required” and its table), or add the app's data section to your prompt.`;
+    }
     void run(async () => {
       const saved = await db.insertBrief(text, parsed.title, parsed.date);
       setBriefs((prev) => [saved, ...prev.filter((b) => b.id !== saved.id)]);
@@ -447,7 +457,7 @@ export function Workspace({ userId, email, onSignOut }: { userId: string; email:
               prompt={prompt}
               onText={(text) => {
                 const ok = handleBriefText(text);
-                if (ok) setPasteOpen(false);
+                if (ok === true) setPasteOpen(false);
                 return ok;
               }}
               onCancel={() => setPasteOpen(false)}

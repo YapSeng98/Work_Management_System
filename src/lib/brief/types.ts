@@ -61,7 +61,7 @@ export interface BriefCount {
 }
 
 export interface ParsedBrief {
-  format: "json" | "ownership" | "priority" | "executive" | "daily";
+  format: "json" | "ownership" | "priority" | "executive" | "sections" | "daily";
   title: string;
   date?: Date;
   items: BriefItem[];
@@ -69,4 +69,6 @@ export interface ParsedBrief {
   counts: BriefCount[];
   executiveSummary?: string;
   changes?: string[]; // "What changed today" lines
+  note?: string; // text before the first heading: "Note from your summary" (never an item)
+  unrecognised?: string[]; // lines that matched no heading, table row or meeting: shown, never guessed into a place
 }

@@ -3,6 +3,7 @@ import { looksLikeExecutiveBrief, parseExecutiveBrief } from "./execFormat";
 import { extractBriefJson, parseJsonBrief } from "./jsonFormat";
 import { looksLikeOwnershipBrief, parseOwnershipBrief } from "./ownershipFormat";
 import { looksLikePriorityBrief, parsePriorityBrief } from "./priorityFormat";
+import { looksLikeSectionBrief, parseSectionBrief } from "./sectionFormat";
 import type { ParsedBrief } from "./types";
 import { hashId, normTitle, parseLooseDate, rankItem, refsIn, sortItems } from "./common";
 import { keywords } from "./execFormat";
@@ -46,6 +47,8 @@ function parseAny(text: string): ParsedBrief {
   if (looksLikeOwnershipBrief(clean)) return parseOwnershipBrief(clean);
   if (looksLikePriorityBrief(clean)) return parsePriorityBrief(clean);
   if (looksLikeExecutiveBrief(clean)) return parseExecutiveBrief(clean);
+  // numbered / emoji sections with markdown tables ("1. Action Required" + | Priority | Sender | Subject | … |; QA 2026-12-30)
+  if (looksLikeSectionBrief(clean)) return parseSectionBrief(clean);
   return parseDailyBrief(clean);
 }
 

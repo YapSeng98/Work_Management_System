@@ -190,6 +190,15 @@ select.input { appearance: auto; }
 .mrow .mt { align-self: stretch; display: flex; align-items: center; min-width: 52px; max-width: 9.5em; padding-left: 12px; border-left: 4px solid var(--meeting-line);
   font: 650 14px/1.25 var(--font-data); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mrow .r-title { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+/* a meeting whose "when" is a sentence: one text line, no time column (QA 2026-12-30) */
+.mrow--text { grid-template-columns: minmax(0, 1fr); padding-left: 12px; border-left: 4px solid var(--meeting-line); }
+.mrow--text .r-title { font-size: 14px; font-weight: 500; }
+/* the summary's own note, and the lines nothing could place (shown, never guessed into a list) */
+.bhud .ai-body .note .lbl { margin-right: 6px; }
+.bhud .ai-body .unrec { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.bhud .ai-body .unrec summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--warn); font-weight: 700; }
+.bhud .ai-body .unrec ul { margin: 0; padding-left: 18px; }
+.bhud .ai-body .unrec li { overflow-wrap: anywhere; }
 
 /* side panels */
 .pnl { padding: 14px; }

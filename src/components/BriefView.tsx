@@ -6,7 +6,7 @@ import { agoLabel, clockTime, dayLabel, fromIsoDate } from "../lib/format";
 import { BriefItemRow, type ItemActions, type ItemContext, type ItemStatus } from "./BriefItemRow";
 import { ItemSheet } from "./ItemSheet";
 
-const FORMAT_LABEL = { json: "structured data", ownership: "ownership report", priority: "priority report", executive: "executive report", daily: "daily brief" };
+const FORMAT_LABEL = { json: "structured data", ownership: "ownership report", priority: "priority report", executive: "executive report", sections: "section tables", daily: "daily brief" };
 
 /** Seg ring for a few parts, a tick ring for many, a plain ring for none (the shared .ring parts). */
 function TakenRing({ done, of }: { done: number; of: number }) {
@@ -106,7 +106,8 @@ export function BriefView({
       return next;
     });
 
-  const hasAi = !!brief.executiveSummary || brief.counts.length > 0 || (brief.changes?.length ?? 0) > 0;
+  const meetingsOnly = brief.items.length === 0 && brief.meetings.length > 0;
+  const hasAi = meetingsOnly || !!brief.executiveSummary || !!brief.note || (brief.unrecognised?.length ?? 0) > 0 || brief.counts.length > 0 || (brief.changes?.length ?? 0) > 0;
   const pasted = pastedAt ? `pasted ${clockTime(pastedAt)}` : "";
 
   return (
@@ -148,7 +149,31 @@ export function BriefView({
                   <span className="lbl lbl--accent">AI summary</span>
                 </div>
                 <div className="ai-body">
+                  {meetingsOnly && (
+                    <p className="note">
+                      Found {brief.meetings.length} {brief.meetings.length === 1 ? "meeting" : "meetings"}, no actions.
+                    </p>
+                  )}
                   {brief.executiveSummary && <p>{brief.executiveSummary}</p>}
+                  {brief.note && (
+                    <p className="note">
+                      <span className="lbl lbl--accent">Note from your summary</span> {brief.note}
+                    </p>
+                  )}
+                  {brief.unrecognised && brief.unrecognised.length > 0 && (
+                    // never guessed into a place: shown so nothing is lost (the Designer's rule 4)
+                    <details className="unrec">
+                      <summary>
+                        <span aria-hidden="true">▲ </span>
+                        {brief.unrecognised.length} {brief.unrecognised.length === 1 ? "line" : "lines"} not recognised
+                      </summary>
+                      <ul>
+                        {brief.unrecognised.map((l, i) => (
+                          <li key={i}>{l}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   {brief.changes && brief.changes.length > 0 && (
                     <div className="changes">
                       <span className="lbl lbl--accent">What changed today</span>
@@ -194,12 +219,21 @@ export function BriefView({
             </div>
             {brief.meetings.length > 0 ? (
               <div className="list">
-                {brief.meetings.map((m) => (
-                  <div key={m.id} className="mrow">
-                    <div className="mt">{m.when || "—"}</div>
-                    <div className="r-title">{m.title}</div>
-                  </div>
-                ))}
+                {brief.meetings.map((m) =>
+                  // the time column holds a time; a long "when" (a sentence, a table row) is shown as plain text (QA 2026-12-30)
+                  m.when && (m.when.length > 16 || !/\d/.test(m.when)) ? (
+                    <div key={m.id} className="mrow mrow--text">
+                      <div className="r-title">
+                        {m.when} · {m.title}
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={m.id} className="mrow">
+                      <div className="mt">{m.when || "—"}</div>
+                      <div className="r-title">{m.title}</div>
+                    </div>
+                  ),
+                )}
               </div>
             ) : (
               <p className="empty">No meetings in this brief.</p>

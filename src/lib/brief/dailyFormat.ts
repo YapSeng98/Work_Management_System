@@ -1,5 +1,5 @@
 import type { Quadrant } from "../../types";
-import { hashId, itemId, refsIn, sortItems } from "./common";
+import { hashId, itemId, parseLooseDate, refsIn, sortItems } from "./common";
 import type { BriefItem, BriefMeeting, ItemKind, Owner, ParsedBrief, Priority } from "./types";
 
 /**
@@ -27,15 +27,20 @@ const CHASE_RE =
   /\b(chase|follow up on|track (?:uat|approval)|awaiting (?:user|customer|business|final|stakeholder)|waiting for (?:user|customer|business|verification|sign-?off)|once .{0,40}(?:received|confirmed|verified))/i;
 
 const TODAY_RE = /\b(eod|today|asap|urgent|immediately)\b/i;
+const MEET_TIME_RE = /\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(am|pm)\b/i;
+const MEET_WORD_RE = /\b(meeting|call|sync|invite|teams|zoom|webex|stand-?up|workshop)\b/i;
 const WEEK_RE = /\b(end of (?:this )?week|this week|by (?:mon|tue|wed|thu|fri)[a-z]*)\b/i;
 
 function sectionOf(line: string): Section | null {
-  const t = line.replace(/^[^A-Za-z0-9]+/, "").trim().toLowerCase();
+  // "1. Action Required" and "## 2) Waiting for customer" are headings too (QA 2026-12-30: the leading number hid them)
+  const t = line.replace(/^#{1,6}\s*/, "").replace(/^\d{1,2}[.)]\s*/, "").replace(/^[^A-Za-z0-9]+/, "").trim().toLowerCase();
   if (!t || t.length > 60) return null;
   if (/^needs reply/.test(t)) return "reply";
   if (/^action required/.test(t)) return "action";
   if (/^decision required/.test(t)) return "decision";
-  if (/^meetings?\b/.test(t)) return "meetings";
+  // the Meetings heading ("🔵 Meeting & Schedule", "Meetings today"), never a title like "Meetings & Email Summary — 29 Dec 2026":
+  // the sections reader's rule, a heading carries no date or dash clause (CR 2026-12-30 M1)
+  if (/^(today'?s )?(meetings?|calendar|schedule)\b/.test(t) && !/[—–]/.test(t) && !parseLooseDate(t)) return "meetings";
   if (/^fyi\b/.test(t)) return "fyi";
   if (/^today'?s top \d* ?priorities/.test(t)) return "top";
   if (/^waiting for (customer|client|user|business)/.test(t)) return "waitCustomer";
@@ -94,7 +99,9 @@ export function parseDailyBrief(text: string): ParsedBrief {
       continue;
     }
 
-    const next = sectionOf(line);
+    // a numbered heading always ends the Meetings section, even one this reader doesn't know ("2. Waiting on Others")
+    const numbered = /^\d{1,2}[.)]\s+\S/.test(line) && line.length <= 60 && !MEET_TIME_RE.test(line);
+    const next: Section | null = sectionOf(line) ?? (numbered && (section as Section | null) === "meetings" ? "ignore" : null);
     if (next) {
       section = next;
       current = null;
@@ -123,7 +130,11 @@ export function parseDailyBrief(text: string): ParsedBrief {
         }
         break;
       case "meetings":
+        // a table row is never a meeting (QA 2026-12-30); the two-line pairing is as before, and a pair is dropped only when
+        // neither line has a time or a meeting word (CR 2026-12-30 M1: title-first pairs stay right)
+        if (line.startsWith("|")) { pending = null; break; }
         if (pending === null) pending = line;
+        else if (![pending, line].some((l) => MEET_TIME_RE.test(l) || MEET_WORD_RE.test(l))) pending = null;
         else {
           // Usually "when" comes first; tolerate the reverse order.
           const firstIsTime = /\d{1,2}:\d{2}/.test(pending) && pending.length < 40;
